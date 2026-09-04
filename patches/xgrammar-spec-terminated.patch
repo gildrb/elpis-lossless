@@ -6,13 +6,18 @@ xgrammar matcher terminates: the matcher completes at the grammar's own end (a
 tool call's closing tag, a JSON schema's final brace, or the stop token), and
 the same step's remaining accepted tokens -- a newline after </tool_call>, the
 stop token itself, anything after it under ignore_eos -- arrive at
-accept_tokens() anyway. The v0.28.0 base treats both arrivals as failure:
+accept_tokens() anyway. The v0.28.0 base mishandles termination across
+related paths:
 
   - a post-termination token inside one call fails matcher.accept_token()
     ("Failed to advance FSM ... Please file an issue", plus xgrammar's
     grammar_matcher.cc:612 warning), and returns False;
-  - any call after a terminating call hits the _is_terminated early-return,
-    which also returns False.
+  - any accept_tokens() call after termination hits the _is_terminated
+    early-return, which also returns False;
+  - validate_tokens() keeps probing candidates after the matcher terminates,
+    producing a warning for every speculative structured-output completion;
+  - later validate_tokens() calls still probe an already-terminated matcher;
+  - reset() leaves the wrapper's cached termination state stale.
 
 The scheduler turns that False into "Unexpected: grammar rejected tokens ...
 Terminating request" -> FINISHED_ERROR, and the client gets an HTTP error for a
@@ -29,15 +34,16 @@ config with a json_schema + ignore_eos request:
 the stop token that terminates the matcher, and the trailing 198 -- one newline
 -- kills the request.)
 
-Upstream vLLM has since changed accept_tokens to exactly the semantics below
+Upstream vLLM has since changed accept_tokens to the semantics below
 ("Tokens after termination are ignored"): break out of the loop the moment the
 matcher terminates and report success, and report success (not failure) when
-called on an already-terminated grammar. This is a straight backport. The rest
-of the machinery is already consistent with it: _fill_bitmasks() masks nothing
+called on an already-terminated grammar. Speculative candidate validation must
+honor the same boundary: keep the terminating token, stop before probing the
+remaining candidates, then roll back the accepted prefix as before. The rest of
+the machinery is already consistent with this: _fill_bitmasks() masks nothing
 for a terminated grammar, so a request that outlives its grammar decodes
-unconstrained to its natural stop; the guidance backend already returns True
-when its matcher is stopped; and validate_tokens() trims drafts against the
-matcher without touching this path.
+unconstrained to its natural stop, and the guidance backend already returns
+True when its matcher is stopped.
 
 Genuine mid-grammar rejections (a token the FSM cannot accept before
 termination) still log and still return False, so real integration bugs stay
@@ -78,3 +84,30 @@ Applies to the vLLM tree:
          return True
  
      def validate_tokens(self, tokens: list[int]) -> list[int]:
+@@ -176,10 +182,15 @@
+
+         Returns the prefix list of tokens that are accepted by the FSM.
+         """
++        if self._is_terminated:
++            return []
++
+         accepted_tokens = []
+         for token in tokens:
+             if self.matcher.accept_token(token):
+                 accepted_tokens.append(token)
++                if self.matcher.is_terminated():
++                    break
+             else:
+                 break
+         if len(accepted_tokens) > 0:
+@@ -199,8 +210,9 @@
+         return self._is_terminated
+
+     def reset(self):
++        self.matcher.reset()
+         self.num_processed_tokens = 0
+-        self.matcher.reset()
++        self._is_terminated = False
+
+
+ # cf https://github.com/mlc-ai/xgrammar/blob/a32ac892676d2eedc0327416105b9b06edfb94b2/cpp/json_schema_converter.cc

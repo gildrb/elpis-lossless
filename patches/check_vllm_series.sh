@@ -15,6 +15,7 @@ PATCHES=(
   dflash2-ngram-chains.patch
   dflash2-prewarm.patch
   dflash2-z-adaptive-emitted.patch
+  xgrammar-spec-terminated.patch
 )
 
 for name in "${PATCHES[@]}"; do

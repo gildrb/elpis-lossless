@@ -72,6 +72,66 @@ for p in patches/*.patch; do
   else fail "$(basename $p) neither applied nor applicable — vLLM version mismatch?"; fi
 done
 grep -q "VLLM_MARLIN_INT8_INCLUDE_RE" "$SP/envs.py" 2>/dev/null && ok "int8 layer-select env vars registered in envs.py" || fail "envs.py lacks VLLM_MARLIN_INT8_INCLUDE_RE"
+if $PY - <<'EOF'
+from vllm.v1.structured_output.backend_xgrammar import XgrammarGrammar
+
+
+class Matcher:
+    def __init__(self):
+        self.probed = []
+        self.terminated = False
+        self.rollbacks = []
+        self.resets = 0
+
+    def accept_token(self, token):
+        assert not self.terminated, f"probed token {token} after termination"
+        self.probed.append(token)
+        if token == 9:
+            return False
+        self.terminated = token == 2
+        return True
+
+    def is_terminated(self):
+        return self.terminated
+
+    def rollback(self, count):
+        self.rollbacks.append(count)
+        self.terminated = False
+
+    def reset(self):
+        self.resets += 1
+        self.terminated = False
+
+
+matcher = Matcher()
+grammar = XgrammarGrammar(vocab_size=10, matcher=matcher, ctx=None)
+assert grammar.validate_tokens([1, 2, 3]) == [1, 2]
+assert matcher.probed == [1, 2] and matcher.rollbacks == [2]
+matcher.probed.clear()
+assert grammar.accept_tokens("request", [1, 2, 3])
+assert matcher.probed == [1, 2] and grammar.is_terminated()
+processed = grammar.num_processed_tokens
+assert grammar.accept_tokens("request", [3])
+assert grammar.validate_tokens([3]) == []
+assert matcher.probed == [1, 2] and grammar.num_processed_tokens == processed
+
+grammar.reset()
+assert matcher.resets == 1 and not grammar.is_terminated()
+assert grammar.num_processed_tokens == 0
+matcher.probed.clear()
+assert grammar.validate_tokens([1, 9, 2]) == [1]
+assert matcher.probed == [1, 9] and matcher.rollbacks[-1] == 1
+
+matcher = Matcher()
+grammar = XgrammarGrammar(vocab_size=10, matcher=matcher, ctx=None)
+assert not grammar.accept_tokens("request", [1, 9, 2])
+assert matcher.probed == [1, 9] and not grammar.is_terminated()
+EOF
+then
+  ok "xgrammar termination, reset, and rejection semantics verified"
+else
+  fail "xgrammar termination, reset, or rejection semantics are incorrect"
+fi
 
 echo "== KVarN (optional, kvarn/)"
 if [ -f "$SP/v1/attention/backends/kvarn_attn.py" ]; then
