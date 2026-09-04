@@ -87,7 +87,7 @@ These changes are applied after the 0.28 KVarN base port and the repo's DFlash2 
      scheduler_block_size = math.lcm(*group_block_sizes)
  
      # Block hashes are only consumed by prefix caching and KV connectors
-@@ -648,7 +658,7 @@
+@@ -648,16 +660,16 @@
      # Mamba groups outside align mode break divisibility; back off to the
      # scheduler block size. Read the mode from the resolved group spec because
      # its block size may have been updated independently of cache_config.
@@ -96,17 +96,18 @@ These changes are applied after the 0.28 KVarN base port and the repo's DFlash2 
          isinstance(g.kv_cache_spec, MambaSpec)
          and g.kv_cache_spec.mamba_cache_mode != "align"
          for g in groups
-@@ -655,3 +667,3 @@
-         for g in groups
      ):
 -        return scheduler_block_size, scheduler_block_size
 +        return scheduler_block_size, _hash_gcd_all
-@@ -668,4 +680,4 @@
+-
++
      requested = cache_config.prefix_match_unit
      hash_block_size = (
 -        requested if requested is not None else math.gcd(*group_block_sizes)
 +        requested if requested is not None else _hash_gcd_all
      )
+     if any(bs % hash_block_size != 0 for bs in group_block_sizes):
+         raise ValueError(
 --- a/v1/core/kv_cache_coordinator.py
 +++ b/v1/core/kv_cache_coordinator.py
 @@ -86,7 +86,8 @@
