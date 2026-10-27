@@ -1,4 +1,4 @@
-# elpis
+# elpis-lossless
 
 **Lossless speculative decoding for Qwen3.8-27B on one RTX 3090. Bend proves it.**
 
@@ -8,9 +8,9 @@
 - GPU: one RTX 3090, 350 W cap.
 - Proof: `bend PROOF.bend --verdict` (Bend 2.0.35, Lean 4.34.0 kernel): ALL PROOFS CHECK.
 
-elpis is the research build. [elpis-fast](https://github.com/gildrb/elpis-fast) is the speed build. It uses the same model and benchmarks. It uses int8 prefill attention and makes no lossless claim.
+elpis-lossless is the research build. [elpis](https://github.com/gildrb/elpis) is the speed build. It uses the same model and benchmarks. It uses int8 prefill attention and makes no lossless claim.
 
-| | elpis | elpis-fast |
+| | elpis-lossless | elpis |
 |---|---|---|
 | Rule | Keep a speedup only if claims 1-3 stay proven | Keep the fastest build with measured quality |
 | Draft can change the output | No: proven and tested | No: proven and tested |
@@ -23,14 +23,14 @@ Lossless = claims 1, 2 and 3. Each claim has a Bend proof and a GPU test.
 
 | # | Claim | Proof | Test |
 |---|---|---|---|
-| 1 | The draft never changes the output. elpis emits the tokens that its target emits at one token per round. This is true for every prompt and every draft, also an adversarial draft. | `rinv_laws` over `spec_inv` / `spec_inv_tree`: chain and 8-row tree, with the engine's own commits. The row hypothesis `~rinv` is derived from the kernel laws, not assumed. | 15 prompts × tree / chain × normal / capped / all-rejected draft: 90/90 token-identical (#77, #78). |
+| 1 | The draft never changes the output. elpis-lossless emits the tokens that its target emits at one token per round. This is true for every prompt and every draft, also an adversarial draft. | `rinv_laws` over `spec_inv` / `spec_inv_tree`: chain and 8-row tree, with the engine's own commits. The row hypothesis `~rinv` is derived from the kernel laws, not assumed. | 15 prompts × tree / chain × normal / capped / all-rejected draft: 90/90 token-identical (#77, #78). |
 | 2 | Speculation adds zero error. Acceptance compares token ids exactly. Nothing is approximated, sampled or thresholded. | Follows from 1. | Follows from 1. |
-| 3 | No changed op is less accurate than stock. For each op that elpis changed, decode and prefill, the worst-case rounding-error bound is ≤ the bound of stock ExLlamaV3 `355c6ee` (no speculation, one token per step). This is true for every input. | `err_*_laws`: the rounding steps from each input term to each output, for elpis and for stock, copied from source (file:line, checked by `bend/err_*_diff.py`). A dominated step count has a bound that is not larger (`err_bound_laws.dom_sigma`; Higham 2002, Lemma 3.1). | Error vs an fp64 reference, per op ([benchmarks §10](docs/benchmarks.md#10-lossless-definition-draft-and-m1-checks-proof-status-2026-10-03)). |
+| 3 | No changed op is less accurate than stock. For each op that elpis-lossless changed, decode and prefill, the worst-case rounding-error bound is ≤ the bound of stock ExLlamaV3 `355c6ee` (no speculation, one token per step). This is true for every input. | `err_*_laws`: the rounding steps from each input term to each output, for elpis-lossless and for stock, copied from source (file:line, checked by `bend/err_*_diff.py`). A dominated step count has a bound that is not larger (`err_bound_laws.dom_sigma`; Higham 2002, Lemma 3.1). | Error vs an fp64 reference, per op ([benchmarks §10](docs/benchmarks.md#10-lossless-definition-draft-and-m1-checks-proof-status-2026-10-03)). |
 
 Lossless does not mean:
 
 - Lossless against BF16: the 4.00 bpw weights and the 3-bit KV cache cost quality. The lane measures this cost. No proof covers it.
-- Bit-identical to stock: elpis and stock round differently. elpis without the draft also differs: 4 of 15 long generations diverge, each at a near-tie (top-2 logits 0.016-0.17 apart).
+- Bit-identical to stock: elpis-lossless and stock round differently. elpis-lossless without the draft also differs: 4 of 15 long generations diverge, each at a near-tie (top-2 logits 0.016-0.17 apart).
 - More accurate on each input: the proof bounds the worst case. On one input, either kernel can be nearer to the exact value.
 
 Trust base (tested, not proven):
@@ -48,7 +48,7 @@ Target: most tok/s at 262,144 context, one RTX 3090, 350 W, lossless.
 
 Status: `p3031b` (#78, `sha256:6f597b13…`) = `p9502` (#77) + attention fixes 3030 (decode) and 3031 (prefill). The fixes make claim 3 true. Cost vs a fresh #77 run: decode +0.6-0.8 % ms per round, time to first token (TTFT) +0.4-0.8 %.
 
-| 350 W | elpis `p3031b` (#78) | elpis-fast `pfast1` |
+| 350 W | elpis-lossless `p3031b` (#78) | elpis `pfast1` |
 |---|---|---|
 | Cold prefill, geomean over 8K / 32K / 128K / 262K | 1,014.7 tok/s | 1,164.9 tok/s |
 | TTFT, 8K / 32K / 128K / 262K | 5.60 / 24.42 / 148.75 / 431.47 s | 5.58 / 22.67 / 123.66 / 322.98 s |
@@ -63,31 +63,31 @@ Status: `p3031b` (#78, `sha256:6f597b13…`) = `p9502` (#77) + attention fixes 3
 | C1: 1K / 8K / 32K prompt, 1,024 tokens out, whole request | 185.3 / 73.3 / 29.0 | 0.578 / 0.217 / 0.085 | #68 (`tree3s`) |
 
 - Tokens per round change with the text. Compare tok/s only on the same text.
-- #78 data: plan `g6f597b13`, 2026-10-03/04, windows interleaved with #77 ([benchmarks §10](docs/benchmarks.md#10-lossless-definition-draft-and-m1-checks-proof-status-2026-10-03)). elpis-fast data: 2026-09-30.
+- #78 data: plan `g6f597b13`, 2026-10-03/04, windows interleaved with #77 ([benchmarks §10](docs/benchmarks.md#10-lossless-definition-draft-and-m1-checks-proof-status-2026-10-03)). elpis data: 2026-09-30.
 
 ## Compared
 
-Figures of other projects come from their repositories. elpis did not run them again. No other result uses the same prompts, power cap and metric. This is not a ranking.
+Figures of other projects come from their repositories. elpis-lossless did not run them again. No other result uses the same prompts, power cap and metric. This is not a ranking.
 
 | One RTX 3090 | Weights | Speculation | Context / KV | Power | Reported tok/s |
 |---|---|---|---|---|---|
-| elpis (measured) | 4.00 bpw | DFlash2 + 8-row tree | 262,144 / 3-bit | 350 W cap | 158.7 lane (#78); 202.9 GSM8K (#68); whole request |
+| elpis-lossless (measured) | 4.00 bpw | DFlash2 + 8-row tree | 262,144 / 3-bit | 350 W cap | 158.7 lane (#78); 202.9 GSM8K (#68); whole request |
 | [trellis-serve](https://github.com/0xSero/trellis-serve/tree/1ace59c4b43ca16a50fb6b7acf8b3fd7e2351f96) README (MTP) | 3.00 bpw | MTP, 3 steps / 4 tokens | 212,992 / fp8 | not published | 96.2 prose, 141.1 code (thinking off); 141.3 prose, 129.3 code (thinking on); decode only ([sweep](https://github.com/0xSero/local-ai-registry/blob/c6e6f4c796304229a3c11442af6f09673180d4f6/data/registry/speed-sweep/qwen38-27b-exl3-3bpw-mtp-vision-rtx3090-sglang-tp1-sweep.json)) |
 | trellis-serve fastest recipe ([DFlash2](https://github.com/0xSero/local-ai-registry/blob/c6e6f4c796304229a3c11442af6f09673180d4f6/data/registry/recipe/qwen38-27b-exl3-3bpw-dflash2-rtx3090-sglang-tp1.json), status "candidate") | 3.00 bpw | DFlash2, 5.0 bpw draft, block 8 | 131,072 / fp8 | not published | 98.2 prose, 225.1 code (thinking off); 227.0 prose, 195.4 code (thinking on); decode only |
 | [r0b0tlab](https://github.com/r0b0tlab/qwen38-exl3-dflash2) | 4.00 bpw | DFlash2 | 8,192 / FP16 | 350 W cap | 162.9 GSM8K |
 
 | One RTX 3090 | 32K prompt: TTFT | Longest prompt shown |
 |---|---|---|
-| elpis (#78) | 24.4 s (1,344 tok/s) | 262,052 tokens: 431.5 s |
-| elpis-fast (`pfast1`) | 22.7 s (1,448 tok/s) | 262,052 tokens: 323.0 s |
+| elpis-lossless (#78) | 24.4 s (1,344 tok/s) | 262,052 tokens: 431.5 s |
+| elpis (`pfast1`) | 22.7 s (1,448 tok/s) | 262,052 tokens: 323.0 s |
 | trellis-serve MTP | 21.9 s (1,497 tok/s) | 208,858 tokens: 294 s |
 | trellis-serve DFlash2 | 35.9 s (914 tok/s) | 126,782 tokens: 187 s |
 | r0b0tlab | not published (150K prompt: 594 tok/s) | 262,080 tokens (needle test) |
 
-- Same test: GSM8K, 350 W cap, same 40 questions: elpis 202.9, r0b0tlab 162.9 tok/s (+24.6 %). [`bench/gsm8k_compare.py`](bench/gsm8k_compare.py) runs the workload of r0b0tlab's [`acceptance_check.py`](https://github.com/r0b0tlab/qwen38-exl3-dflash2/blob/main/scripts/acceptance_check.py).
-- Metric: trellis-serve reports decode only. elpis divides by the full request time: prefill and HTTP included.
+- Same test: GSM8K, 350 W cap, same 40 questions: elpis-lossless 202.9, r0b0tlab 162.9 tok/s (+24.6 %). [`bench/gsm8k_compare.py`](bench/gsm8k_compare.py) runs the workload of r0b0tlab's [`acceptance_check.py`](https://github.com/r0b0tlab/qwen38-exl3-dflash2/blob/main/scripts/acceptance_check.py).
+- Metric: trellis-serve reports decode only. elpis-lossless divides by the full request time: prefill and HTTP included.
 - Bits: 3.00 bpw reads 25 % fewer weight bits per token than 4.00 bpw (*computed*), at a larger quantization error.
-- Clocks: trellis-serve publishes no power limit. Its DFlash2 soak held the SMs at 1.74 GHz. elpis: 1.51 GHz median per call (#68 lane).
+- Clocks: trellis-serve publishes no power limit. Its DFlash2 soak held the SMs at 1.74 GHz. elpis-lossless: 1.51 GHz median per call (#68 lane).
 
 ## Proofs and tests
 

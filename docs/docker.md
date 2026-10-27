@@ -145,7 +145,7 @@ The launcher passes `--cpu-cache-gib 8`: a host-RAM page tier (engine
 `generator/cpu_cache.py`, upstream ExLlamaV3) of 8 GiB pinned memory, inside the
 container's 48-GiB limit. Prefix pages evicted from the 270K-token GPU cache move
 there and come back on the next prefix hit, so a long session that another client
-pushed out does not re-prefill. Measured on elpis-fast (same server code, same tier):
+pushed out does not re-prefill. Measured on elpis (same server code, same tier):
 a 94K-token prompt again after a 185K-token one 16.2 s instead of 79.6 s cold, same
 text; a 193K-token agent session resumed in 36.5 s instead of 197 s. The tier copies
 cache bytes; it does not change arithmetic. The persistent prefix cache
